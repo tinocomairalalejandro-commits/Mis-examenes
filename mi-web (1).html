@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mis exámenes</title>
+  <style>
+    body { font-family: Arial; background: #eef4ff; text-align: center; }
+    h1 { color: #2450a8; }
+    input, button { font-size: 18px; padding: 8px; margin: 4px; }
+    #aviso { color: red; font-size: 24px; font-weight: bold; }
+    .caja { background: white; max-width: 600px; margin: 12px auto; padding: 12px; border-radius: 12px; }
+    .consejo { color: #176b35; }
+  </style>
+</head>
+<body>
+  <h1>Mis exámenes</h1>
+  <p id="aviso"></p>
+  <input id="asignatura" placeholder="Asignatura">
+  <input id="fecha" type="date">
+  <input id="temas" placeholder="Temas separados por comas">
+  <button onclick="apuntar()">Añadir</button>
+  <div id="lista"></div>
+
+  <div class="caja">
+    <h3>💬 Ayudante de estudio</h3>
+    <div id="chat"></div>
+    <input id="pregunta" placeholder="Ej: aprende: mi color = azul">
+    <button onclick="preguntar()">Enviar</button>
+  </div>
+
+  <script>
+    function cargar(clave, vacio) {
+      try { return JSON.parse(localStorage.getItem(clave)) || vacio; }
+      catch (e) { return vacio; }
+    }
+
+    let examenes = cargar("examenesFecha", []);
+    let aprendido = cargar("aprendido", {});
+
+    function guardar() {
+      localStorage.setItem("examenesFecha", JSON.stringify(examenes));
+      localStorage.setItem("aprendido", JSON.stringify(aprendido));
+    }
+
+    function diasQueFaltan(fecha) {
+      const [a, m, d] = fecha.split("-").map(Number);
+      const hoy = new Date();
+      hoy.setHours(0, 0, 0, 0);
+      return Math.round((new Date(a, m - 1, d) - hoy) / 86400000);
+    }
+
+    function consejo(dias, temas) {
+      if (dias < 0) return "Este examen ya pasó. Puedes borrarlo.";
+      if (dias === 0) return "¡Es hoy! Repasa tu resumen con calma. ¡Suerte!";
+      if (dias === 1) return "Repasa lo más importante, prepara tus cosas y duerme bien.";
+      if (temas.length === 0) return "Apunta los temas para repartir el estudio.";
+      const porDia = Math.ceil(temas.length / (dias - 1));
+      return "Estudia " + porDia + " tema(s) al día y deja el último día para repasar. Hoy empieza por: " + temas.slice(0, porDia).join(", ") + ".";
+    }
+
+    function crear(tipo, texto, padre) {
+      const e = document.createElement(tipo);
+      e.textContent = texto;
+      padre.appendChild(e);
+      return e;
+    }
+
+    function mostrar() {
+      const lista = document.getElementById("lista");
+      lista.textContent = "";
+      const avisos = [];
+      examenes.sort((a, b) => a.fecha.localeCompare(b.fecha));
+
+      examenes.forEach((examen, i) => {
+        const temas = examen.temas || [];
+        const dias = diasQueFaltan(examen.fecha);
+        const caja = crear("div", "", lista);
+        caja.className = "caja";
+        crear("h3", examen.nombre + " - " + examen.fecha.split("-").reverse().join("/"), caja);
+        crear("p", "Temas: " + (temas.join(", ") || "sin apuntar"), caja);
+        crear("p", "💡 " + consejo(dias, temas), caja).className = "consejo";
+        crear("button", "Borrar", caja).onclick = () => { examenes.splice(i, 1); guardar(); mostrar(); };
+        if (dias === 1) avisos.push(examen.nombre);
+      });
+
+      document.getElementById("aviso").textContent =
+        avisos.length ? "⚠️ ¡Mañana tienes examen de " + avisos.join(", ") + "!" : "";
+    }
+
+    function apuntar() {
+      const nombre = document.getElementById("asignatura").value;
+      const fecha = document.getElementById("fecha").value;
+      const temas = document.getElementById("temas").value.split(",").map(t => t.trim()).filter(t => t);
+      if (nombre === "" || fecha === "") return;
+      examenes.push({ nombre: nombre, fecha: fecha, temas: temas });
+      guardar();
+      document.getElementById("asignatura").value = "";
+      document.getElementById("temas").value = "";
+      mostrar();
+    }
+
+    function limpiar(x) {
+      return x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f¿?¡!]/g, "").trim();
+    }
+
+    function responder(texto) {
+      const orden = texto.trim();
+      if (orden.toLowerCase().startsWith("aprende")) {
+        const partes = orden.replace(/^aprende\s*:?/i, "").split("=");
+        const pregunta = limpiar(partes[0]);
+        const respuesta = (partes[1] || "").trim();
+        if (!pregunta || !respuesta) return "Escríbelo así: aprende: pregunta = respuesta";
+        aprendido[pregunta] = respuesta;
+        guardar();
+        return "¡Aprendido!";
+      }
+
+      const t = limpiar(texto);
+      for (const clave in aprendido) {
+        if (t.includes(clave)) return aprendido[clave];
+      }
+
+      const c = t.match(/(\d+(?:\.\d+)?)\s*([+\-*x\/])\s*(\d+(?:\.\d+)?)/);
+      if (c) {
+        const a = Number(c[1]), b = Number(c[3]);
+        const r = { "+": a + b, "-": a - b, "*": a * b, "x": a * b, "/": a / b }[c[2]];
+        return "El resultado es " + r;
+      }
+
+      const reglas = [
+        [["hola"], "¡Hola! ¿Qué tienes que estudiar hoy?"],
+        [["gracias"], "¡De nada! Tú puedes."],
+        [["triste", "me siento mal"], "Siento que estés así. Cuéntaselo a alguien de confianza, como tus padres o un profe."],
+        [["nervi", "agobi"], "Respira despacio y empieza por algo pequeño. Si te agobias mucho, cuéntaselo a tus padres o a un profe."],
+        [["organiz", "plan"], "Estudia 25 minutos, descansa 5 y repite. Empieza por el examen más cercano."],
+        [["mates"], "En mates, haz ejercicios sin mirar la solución y revisa los fallos."],
+        [["ingles"], "En inglés, repasa 10 palabras al día y úsalas en frases."],
+        [["historia"], "En historia, haz una línea del tiempo con causas y consecuencias."],
+        [["lengua"], "En lengua, haz esquemas y practica analizando frases."],
+        [["memoriz", "estudi"], "Cierra el libro y explica el tema con tus palabras. Luego mira qué te ha faltado."],
+        [["movil", "concentr", "distra"], "Deja el móvil en otra habitación y ponte una sola tarea."],
+        [["dorm", "sueno"], "Dormir bien ayuda a recordar. No te quedes estudiando hasta tarde."]
+      ];
+      for (const [palabras, respuesta] of reglas) {
+        if (palabras.some(p => t.includes(p))) return respuesta;
+      }
+
+      if (t.includes("examen")) {
+        const proximo = examenes.find(e => diasQueFaltan(e.fecha) >= 0);
+        return proximo
+          ? "Tu próximo examen es " + proximo.nombre + ". Faltan " + diasQueFaltan(proximo.fecha) + " días."
+          : "No tienes exámenes apuntados.";
+      }
+      return "Eso no lo sé. Enséñamelo así: aprende: pregunta = respuesta";
+    }
+
+    function preguntar() {
+      const caja = document.getElementById("pregunta");
+      if (caja.value.trim() === "") return;
+      const chat = document.getElementById("chat");
+      crear("p", "Tú: " + caja.value, chat);
+      crear("p", "Ayudante: " + responder(caja.value), chat);
+      caja.value = "";
+    }
+
+    document.getElementById("pregunta").addEventListener("keydown", e => {
+      if (e.key === "Enter") preguntar();
+    });
+
+    mostrar();
+    setInterval(mostrar, 60000);
+  </script>
+</body>
+</html>
